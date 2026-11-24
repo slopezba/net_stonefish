@@ -36,7 +36,7 @@ class NetSimulationManager : public sf::ROS2SimulationManager
 {
 public:
   NetSimulationManager(sf::Scalar rate, std::string scenarioPath, core::NetConfig cfg, core::NetTopology topo,
-                       core::BuoyAsset buoy, const std::shared_ptr<rclcpp::Node>& nh);
+                       core::BuoyAsset buoy, const std::shared_ptr<rclcpp::Node>& nh, bool net_enabled = true);
   ~NetSimulationManager() override;
 
   void BuildScenario() override;
@@ -71,6 +71,7 @@ private:
   // 10 s si se está perdiendo tiempo
   void print_realtime(const core::RealtimeReport::Window& w) const;
 
+  bool net_enabled_;
   core::NetConfig cfg_;
   core::NetTopology topo_;
   core::BuoyAsset buoy_;

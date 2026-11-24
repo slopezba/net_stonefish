@@ -111,8 +111,9 @@ void log_box(const rclcpp::Logger& logger, const char* what, const std::string& 
 
 NetSimulationManager::NetSimulationManager(sf::Scalar rate, std::string scenarioPath, core::NetConfig cfg,
                                            core::NetTopology topo, core::BuoyAsset buoy,
-                                           const std::shared_ptr<rclcpp::Node>& nh)
+                                           const std::shared_ptr<rclcpp::Node>& nh, bool net_enabled)
 : sf::ROS2SimulationManager(rate, std::move(scenarioPath), nh),
+  net_enabled_(net_enabled),
   cfg_(std::move(cfg)),
   topo_(std::move(topo)),
   buoy_(std::move(buoy)),
@@ -141,7 +142,7 @@ uint64_t NetSimulationManager::getSimulationClock() const
   const uint64_t wall = sf::ROS2SimulationManager::getSimulationClock();
   const uint64_t clock = clock_.read(wall);
   const auto window = report_.read(wall, getSimulationTime(), clock_.dropped_us());
-  if (window && net_forces_ != nullptr) {
+  if (window && net_enabled_ && net_forces_ != nullptr) {
     print_realtime(*window);
   }
   return clock;
@@ -190,6 +191,14 @@ void NetSimulationManager::BuildScenario()
                   "solver.substeps solo subdivide la red y no los cuerpos de Bullet.",
                   static_cast<double>(getStepsPerSecond()));
     }
+  }
+  if (!net_enabled_) {
+    // Reinstall the post-tick after SolveICProblem, just as in the net mode.
+    // Finger pressure and zip-tie attachment still need it on every physics tick.
+    net_forces_ = new NetForces("manipulation_updates", nullptr, this,
+                                &NetSimulationManager::post_tick, report_);
+    AddActuator(net_forces_);
+    return;
   }
   warn_if_soft_gravity();
   add_net_materials();
@@ -293,7 +302,7 @@ void NetSimulationManager::post_tick(btDynamicsWorld* world, btScalar dt)
   sf::SimulationManager::SimulationPostTickCallback(world, dt);
   auto* self = static_cast<NetSimulationManager*>(world->getWorldUserInfo());
   self->net_forces_->end_step(dt);
-  self->wrenches_->publish(self->solids_, self->nh_->get_clock()->now());
+  if (self->wrenches_) self->wrenches_->publish(self->solids_, self->nh_->get_clock()->now());
   // Stonefish has applied ROS commands; keep the net update and its force
   // publication before updating finger pressure and the zip-tie attachment.
   if (self->gripper_contact_) {

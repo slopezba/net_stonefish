@@ -19,6 +19,7 @@ void NetForces::Update(sf::Scalar dt)
   // El post-tick se engancha en cada subpaso porque Stonefish reinstala sus propios callbacks al resolver las
   // condiciones iniciales (SolveICProblem), después de construir la escena.
   sm_->getDynamicsWorld()->setInternalTickCallback(post_tick_, sm_, false);
+  if (solver_ == nullptr) return;
   const auto start = std::chrono::steady_clock::now();
   solver_->begin_step(dt);
   tick_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -26,6 +27,7 @@ void NetForces::Update(sf::Scalar dt)
 
 void NetForces::end_step(sf::Scalar dt)
 {
+  if (solver_ == nullptr) return;
   const auto start = std::chrono::steady_clock::now();
   solver_->end_step(dt);
   tick_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

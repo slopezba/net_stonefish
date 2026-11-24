@@ -113,6 +113,8 @@ if(BUILD_TESTING)
   ament_add_gtest(test_grasp_constraint test/test_grasp_constraint.cpp src/GraspConstraint.cpp)
   target_include_directories(test_grasp_constraint PRIVATE include)
   target_link_libraries(test_grasp_constraint Stonefish::Stonefish)
+  ament_add_gtest(test_net_forces test/test_net_forces.cpp)
+  target_link_libraries(test_net_forces stonefish_net_adapter)
 endif()
 
 install(TARGETS stonefish_net_simulator DESTINATION lib/${PROJECT_NAME})

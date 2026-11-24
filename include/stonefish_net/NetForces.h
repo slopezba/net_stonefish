@@ -26,6 +26,7 @@ class NetForces : public sf::Actuator
 public:
   // post_tick: la función que Bullet debe llamar en el post-tick; tiene que acabar llamando a end_step.
   // report: recibe lo que cuesta la red (begin_step + end_step) en cada tick.
+  // solver puede ser nullptr: instala el post-tick para agarres sin simular una red.
   NetForces(std::string name, NetSolver* solver, sf::SimulationManager* sm, btInternalTickCallback post_tick,
             core::RealtimeReport& report);
 

@@ -23,9 +23,10 @@ namespace
 // Todo lo que el simulador necesita de la red, cargado y validado antes de abrir la ventana.
 struct NetSetup
 {
-  stonefish_net::core::NetConfig cfg;
-  stonefish_net::core::NetTopology topo;
-  stonefish_net::core::BuoyAsset buoy;
+  bool enabled = true;
+  stonefish_net::core::NetConfig cfg{};
+  stonefish_net::core::NetTopology topo{};
+  stonefish_net::core::BuoyAsset buoy{};
 };
 
 class StonefishNetNode : public rclcpp::Node
@@ -39,9 +40,11 @@ public:
     // (deleter vacío) para no borrarlo dos veces. stonefish_simulator lo copia con un shared_ptr(this).
     auto* manager = new stonefish_net::NetSimulationManager(rate, scenarioPath, std::move(setup.cfg),
                                                             std::move(setup.topo), std::move(setup.buoy),
-                                                            std::shared_ptr<rclcpp::Node>(this, [](auto*) {}));
+                                                            std::shared_ptr<rclcpp::Node>(this, [](auto*) {}),
+                                                            setup.enabled);
     app_ = std::shared_ptr<sf::ROS2GraphicalSimulationApp>(
-      new sf::ROS2GraphicalSimulationApp("Stonefish Simulator (red)", dataPath, s, h, manager));
+      new sf::ROS2GraphicalSimulationApp(setup.enabled ? "Stonefish Simulator (red)" : "Stonefish Simulator",
+                                        dataPath, s, h, manager));
     app_->Startup();
     tickTimer_ = this->create_wall_timer(16667us, std::bind(&sf::ROS2GraphicalSimulationApp::Tick, app_));
   }
@@ -132,7 +135,7 @@ int main(int argc, char** argv)
   std::signal(SIGABRT, print_backtrace);
   rclcpp::init(argc, argv, rclcpp::InitOptions(), rclcpp::SignalHandlerOptions::None);
   if (argc < 8) {
-    std::cerr << "Uso: stonefish_net_simulator <data> <escenario> <rate> <ancho> <alto> <calidad> <net.yaml> "
+    std::cerr << "Uso: stonefish_net_simulator <data> <escenario> <rate> <ancho> <alto> <calidad> <net.yaml|none> "
                  "[semilla_daño] [agujeros.json]"
               << std::endl;
     rclcpp::shutdown();
@@ -147,17 +150,20 @@ int main(int argc, char** argv)
 
   // Un YAML o un asset erróneos salen con 1 y un mensaje, no a mitad de arranque
   NetSetup setup;
+  setup.enabled = netConfigPath != "none";
   try {
-    setup.cfg = stonefish_net::core::load_net_config(netConfigPath);
-    if (damageSeed >= 0) {
-      setup.cfg.damage.seed = damageSeed;
+    if (setup.enabled) {
+      setup.cfg = stonefish_net::core::load_net_config(netConfigPath);
+      if (damageSeed >= 0) {
+        setup.cfg.damage.seed = damageSeed;
+      }
+      setup.topo = stonefish_net::core::build_topology(setup.cfg);
+      if (!holesPath.empty()) {
+        write_holes(holesPath, setup.cfg, setup.topo);
+      }
+      setup.buoy = stonefish_net::core::BuoyAsset::load(
+        ament_index_cpp::get_package_share_directory("stonefish_net") + "/data/buoy");
     }
-    setup.topo = stonefish_net::core::build_topology(setup.cfg);
-    if (!holesPath.empty()) {
-      write_holes(holesPath, setup.cfg, setup.topo);
-    }
-    setup.buoy = stonefish_net::core::BuoyAsset::load(
-      ament_index_cpp::get_package_share_directory("stonefish_net") + "/data/buoy");
   } catch (const std::exception& e) {
     std::cerr << "stonefish_net_simulator: configuración de la red '" << netConfigPath << "' no válida: " << e.what()
               << std::endl;
@@ -165,7 +171,7 @@ int main(int argc, char** argv)
     return 1;
   }
 
-  if (setup.cfg.diagnostics.enabled) std::clog << "[stonefish_net] configuración de la red: " << netConfigPath
+  if (setup.enabled && setup.cfg.diagnostics.enabled) std::clog << "[stonefish_net] configuración de la red: " << netConfigPath
             << "; física " << rate << " Hz, " << setup.cfg.solver.substeps << " subpasos de red por tick"
             << std::endl;
   std::shared_ptr<StonefishNetNode> node(new StonefishNetNode(scenarioPath, dataPath, std::move(setup),
