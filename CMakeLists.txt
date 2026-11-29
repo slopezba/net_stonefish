@@ -33,6 +33,7 @@ add_library(net_core STATIC
   src/core/realtime.cpp
   src/core/grasp.cpp
   src/core/buoy_asset.cpp
+  src/core/ribbon_chain.cpp
 )
 target_include_directories(net_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
@@ -47,6 +48,7 @@ set(STONEFISH_ROS2_HEADER_DEPS geometry_msgs nav_msgs sensor_msgs std_msgs std_s
 foreach(dep ${STONEFISH_ROS2_HEADER_DEPS})
   find_package(${dep} REQUIRED)
 endforeach()
+find_package(visualization_msgs REQUIRED)
 find_package(Stonefish REQUIRED 1.6.0)
 
 # --- net_gpu: contexto de OpenGL y solver XPBD en compute shaders; sin ROS (solo el glad y el SDL2 de Stonefish) ---
@@ -70,6 +72,7 @@ add_library(stonefish_net_adapter STATIC
   src/NetWrenches.cpp
   src/ZipTie.cpp
   src/ZipTieGrasp.cpp
+  src/ZipTiePbd.cpp
   src/GraspConstraint.cpp
   src/GripperContact.cpp
   src/diagnostics.cpp
@@ -82,7 +85,7 @@ target_include_directories(stonefish_net_adapter PUBLIC ${STONEFISH_ROS2_PREFIX}
 find_library(STONEFISH_ROS2_INTERFACE_LIB stonefish_ros2_interface HINTS ${STONEFISH_ROS2_PREFIX}/lib REQUIRED)
 # Solo la Bullet que trae Stonefish (Stonefish::Stonefish), nunca /usr/include/bullet
 target_link_libraries(stonefish_net_adapter net_core net_gpu Stonefish::Stonefish ${STONEFISH_ROS2_INTERFACE_LIB})
-ament_target_dependencies(stonefish_net_adapter rclcpp ament_index_cpp stonefish_ros2 ${STONEFISH_ROS2_HEADER_DEPS})
+ament_target_dependencies(stonefish_net_adapter rclcpp ament_index_cpp stonefish_ros2 visualization_msgs ${STONEFISH_ROS2_HEADER_DEPS})
 
 add_executable(stonefish_net_simulator src/stonefish_net_simulator.cpp)
 target_link_libraries(stonefish_net_simulator stonefish_net_adapter)
@@ -102,7 +105,7 @@ target_link_libraries(gpu_check net_gpu net_test_scene)
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   # Las de la red completa con el XPBD de referencia tardan minutos
-  foreach(name test_config test_topology test_realtime test_xpbd test_grasp test_wrench test_hydro test_jet)
+  foreach(name test_config test_topology test_realtime test_xpbd test_grasp test_wrench test_hydro test_jet test_ribbon_chain)
     ament_add_gtest(${name} test/${name}.cpp TIMEOUT 900)
     target_link_libraries(${name} net_test_scene)
   endforeach()

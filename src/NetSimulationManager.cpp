@@ -28,6 +28,7 @@
 #include "stonefish_net/GpuSolver.h"
 #include "stonefish_net/NetForces.h"
 #include "stonefish_net/ZipTie.h"
+#include "stonefish_net/ZipTiePbd.h"
 #include "stonefish_net/GripperContact.h"
 
 namespace stonefish_net
@@ -127,6 +128,7 @@ void NetSimulationManager::DestroyScenario()
 {
   // Remove the grasp while its Bullet world and robot still exist.
   zip_tie_.reset();
+  zip_tie_pbd_.reset();
   gripper_contact_ = nullptr;
   net_forces_ = nullptr;
   wrenches_.reset();
@@ -192,6 +194,9 @@ void NetSimulationManager::BuildScenario()
                   static_cast<double>(getStepsPerSecond()));
     }
   }
+  // Brida ligera: solo se dibuja y publica su pose; no añade cuerpos físicos ni toca la red
+  zip_tie_pbd_ = ZipTiePbd::Create(*this, *nh_, scenarioPath_);
+  if (zip_tie_pbd_ && zip_tie_) throw std::runtime_error("zip_tie_pbd: no se puede usar junto con <zip_tie>");
   if (!net_enabled_) {
     // Reinstall the post-tick after SolveICProblem, just as in the net mode.
     // Finger pressure and zip-tie attachment still need it on every physics tick.
@@ -222,6 +227,7 @@ void NetSimulationManager::SimulationStepCompleted(sf::Scalar timeStep)
       if (robot->robot_->getName() == zip_tie_->robot_name()) zip_tie_->HandleCommands(robot->servoSetpoints_);
     }
   }
+  if (zip_tie_pbd_) zip_tie_pbd_->Update(timeStep);
   sf::ROS2SimulationManager::SimulationStepCompleted(timeStep);
 }
 
