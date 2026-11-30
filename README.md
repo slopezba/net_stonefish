@@ -4,7 +4,7 @@ Red de pesca deformable dentro del simulador [Stonefish](https://github.com/patr
 
 La red es una malla de rombo de hilo fino con un marco de cabo, plomos en el borde inferior y boyas en el superior, fondeada al suelo por las cuatro esquinas. La empuja la corriente del escenario (arrastre de Morison), tiene agujeros aleatorios reproducibles y los robots y los sólidos chocan con ella y notan la reacción. Se calcula en la **GPU** (por defecto) o como cuerpo blando de Bullet (ver [Solver en GPU](#solver-en-gpu)).
 
-No modifica Stonefish ni `stonefish_ros2`. El paquete trae su propio ejecutable, `stonefish_net_simulator`. Es el mismo simulador que `stonefish_simulator` (mismas librerías, mismos topics), pero después de leer el escenario `.scn` añade la red, las boyas, los bloques de anclaje y sus fuerzas.
+El paquete trae su propio ejecutable, `stonefish_net_simulator`. Usa Stonefish y la interfaz de `stonefish_ros2` y, después de leer el escenario `.scn`, añade la red, las boyas, los bloques de anclaje y sus fuerzas.
 
 ## Requisitos
 
@@ -20,7 +20,7 @@ Desde la **raíz** del workspace y **en Release**:
 
 ```bash
 source /opt/ros/humble/setup.bash
-colcon build --symlink-install --packages-select stonefish_net --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --symlink-install --packages-select stonefish_ros2 stonefish_net --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 ```
 
@@ -40,6 +40,26 @@ __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ros2 launch stonefi
 
 Se abre el tanque CIRTESU con el BlueROV y la red a 5 m del origen, colgada de sus boyas e inclinada por la corriente de 0,2 m/s del escenario. El launch arranca también `dvl_to_twist_node`, `battery_status_simulated` y `leak_sensors_simulated` de `bluerov_stonefish`.
 
+### Ejecutar sin visualización
+
+```bash
+ros2 launch stonefish_net net_cirtesu.launch.py headless:=true
+ros2 launch cirtesub_stonefish cirtesub_cirtesu_net.launch.py headless:=true
+ros2 launch cirtesub_stonefish cirtesub_cirtesu_zip_tie_pbd.launch.py headless:=true
+```
+
+`net_gripper.launch.py` también acepta `headless:=true`. En este modo Stonefish ejecuta
+la física y publica los sensores que no dependen del renderizado, como el DVL y la IMU.
+Las cámaras simuladas y los sonares que dependen del renderizado quedan desactivados.
+Recompila también `stonefish_ros2`: su parser omite esos sensores en modo consola.
+La brida PBD con `net_config:=none` se calcula en la CPU y sigue publicando la pose
+de la punta y los marcadores para RViz.
+Con `solver.backend: gpu`, la física de la red y el agarre de los hilos siguen usando
+OpenGL mediante una ventana oculta de SDL, con el mismo controlador gráfico. En Linux,
+el controlador SDL de tu instalación puede requerir una sesión gráfica para crear ese contexto. Con
+`solver.backend: bullet`, el modo consola funciona sin OpenGL y el agarre de hilos
+queda desactivado.
+
 ### Argumentos
 
 | Argumento                       | Por defecto                         | Para qué                                                                        |
@@ -48,6 +68,7 @@ Se abre el tanque CIRTESU con el BlueROV y la red a 5 m del origen, colgada de s
 | `simulation_data`               | `bluerov_stonefish/data`            | Carpeta de las mallas y texturas del escenario                                  |
 | `net_config`                    | `config/net.yaml`                   | Configuración de la red                                                         |
 | `simulation_rate`               | `100.0`                             | Pasos de física por segundo.                                                    |
+| `headless`                      | `false`                             | `true` ejecuta la simulación sin renderizado.                                    |
 | `damage_seed`                   | `-1`                                | Semilla de los agujeros; `-1` usa la del YAML                                   |
 | `rendering_quality`             | `noshadows`                         | `low`, `medium`, `high` o `noshadows` (los hilos parpadean con las sombras)     |
 | `window_width`, `window_height` | `1920`, `1080`                      | Tamaño de la ventana                                                            |
@@ -116,7 +137,7 @@ workspace y evita mantener dos paquetes con ese mismo nombre:
 
 ```bash
 cd /home/cirtesu/sura_new_ws
-colcon build --packages-select stonefish_net cirtesub_stonefish --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --packages-select stonefish_ros2 stonefish_net cirtesub_stonefish --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia \
   ros2 launch cirtesub_stonefish cirtesub_cirtesu_net.launch.py

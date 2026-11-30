@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -122,7 +121,10 @@ NetSimulationManager::NetSimulationManager(sf::Scalar rate, std::string scenario
 {
 }
 
-NetSimulationManager::~NetSimulationManager() = default;
+NetSimulationManager::~NetSimulationManager()
+{
+  gContactAddedCallback = &sf::SimulationManager::CustomMaterialCombinerCallback;
+}
 
 void NetSimulationManager::DestroyScenario()
 {
@@ -133,6 +135,7 @@ void NetSimulationManager::DestroyScenario()
   net_forces_ = nullptr;
   wrenches_.reset();
   solver_.reset();
+  compute_window_.reset();
   solids_ = SolidContacts();
   buoys_.clear();
   gContactAddedCallback = &sf::SimulationManager::CustomMaterialCombinerCallback;
@@ -152,8 +155,15 @@ uint64_t NetSimulationManager::getSimulationClock() const
 
 void NetSimulationManager::SimulationClockSleep(uint64_t us)
 {
+  if (!rclcpp::ok()) return;
   const auto start = std::chrono::steady_clock::now();
-  sf::ROS2SimulationManager::SimulationClockSleep(us);
+  try {
+    sf::ROS2SimulationManager::SimulationClockSleep(us);
+  } catch (const std::runtime_error&) {
+    // The console physics thread can reach the ROS clock just as Ctrl+C invalidates its context.
+    if (rclcpp::ok()) throw;
+    return;
+  }
   report_.add_sleep(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
@@ -254,20 +264,31 @@ void NetSimulationManager::make_wrenches()
   wrenches_ = std::make_unique<NetWrenches>(*nh_, std::move(groups));
 }
 
-// La red en la GPU. Necesita la ventana de SDL de Stonefish: aquí, en el hilo principal, está activo su contexto de
-// dibujo y de él sale la ventana. El contexto de cálculo se crea en el primer tick, ya en el hilo de la física.
+void NetSimulationManager::destroy_compute_window(SDL_Window* window)
+{
+  SDL_DestroyWindow(window);
+  SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+// El contexto de cálculo se crea en el primer tick, en el hilo de la física.
 std::unique_ptr<NetSolver> NetSimulationManager::make_gpu_solver()
 {
-  auto fatal = [&](const char* why) {
-    RCLCPP_FATAL(nh_->get_logger(), "Red: solver.backend gpu %s; usa solver.backend: bullet", why);
-    std::exit(1);
-  };
-  if (!sf::SimulationApp::getApp()->hasGraphics()) {
-    fatal("necesita la ventana del simulador (modo gráfico)");
-  }
   SDL_Window* window = SDL_GL_GetCurrentWindow();
+  if (!sf::SimulationApp::getApp()->hasGraphics()) {
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
+      throw std::runtime_error(std::string("Red: no se ha podido iniciar SDL para el cálculo GPU: ") + SDL_GetError());
+    }
+    compute_window_.reset(SDL_CreateWindow("Stonefish Net GPU", 0, 0, 16, 16,
+                                           SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN));
+    window = compute_window_.get();
+    if (window == nullptr) {
+      const std::string error = SDL_GetError();
+      SDL_QuitSubSystem(SDL_INIT_VIDEO);
+      throw std::runtime_error("Red: no se ha podido crear la ventana oculta para el cálculo GPU: " + error);
+    }
+  }
   if (window == nullptr) {
-    fatal("no encuentra la ventana de SDL del simulador");
+    throw std::runtime_error("Red: no se encuentra la ventana de SDL del simulador para el cálculo GPU");
   }
   if (cfg_.sleep.enabled) {
     RCLCPP_WARN(nh_->get_logger(), "Red: sleep se ignora con solver.backend gpu (toda la red se calcula en la GPU)");

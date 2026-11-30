@@ -219,32 +219,32 @@ std::unique_ptr<ZipTiePbd> ZipTiePbd::Create(sf::SimulationManager& sm, rclcpp::
       text(*config, "markers_topic", "/" + robot_name + "/brida/markers"), 10);
   }
 
-  // Mallas: solo se dibujan
-  auto* materials = sm.getMaterialManager();
-  const auto existing = materials->GetMaterialsList();
-  if (std::find(existing.begin(), existing.end(), kMaterial) == existing.end()) {
-    materials->CreateMaterial(kMaterial, params.density, 0);
+  result->chain_.reset(result->clamp_pose());
+  if (sf::SimulationApp::getApp()->hasGraphics()) {
+    auto* materials = sm.getMaterialManager();
+    const auto existing = materials->GetMaterialsList();
+    if (std::find(existing.begin(), existing.end(), kMaterial) == existing.end()) {
+      materials->CreateMaterial(kMaterial, params.density, 0);
+    }
+    sf::PhysicsSettings physics;
+    physics.mode = sf::PhysicsMode::DISABLED;
+    physics.collisions = false;
+    physics.buoyancy = false;
+    auto make = [&](const std::string& name, const YAML::Node& piece, const char* look) {
+      auto* body = new sf::Polyhedron(name, physics, (asset_path.parent_path() / piece["visual"].as<std::string>()).string(),
+                                      1, sf::I4(), (asset_path.parent_path() / piece["physical"].as<std::string>()).string(),
+                                      1, sf::I4(), kMaterial, look);
+      sm.AddSolidEntity(body, sf::I4());
+      make_visual_only(sm, *body);
+      return static_cast<sf::SolidEntity*>(body);
+    };
+    result->support_ = make("zip_tie_pbd_support", asset["support"], "zip_tie_red");
+    result->head_ = make("zip_tie_pbd_head", asset["head"], "zip_tie_white");
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+      result->strips_.push_back(make("zip_tie_pbd_strip_" + std::to_string(i), pieces[i], "zip_tie_white"));
+    }
+    result->Place();
   }
-  sf::PhysicsSettings physics;
-  physics.mode = sf::PhysicsMode::DISABLED;
-  physics.collisions = false;
-  physics.buoyancy = false;
-  const Eigen::Isometry3d start = result->palm_pose() * result->palm_to_clamp_;
-  result->chain_.reset(start);
-  auto make = [&](const std::string& name, const YAML::Node& piece, const char* look) {
-    auto* body = new sf::Polyhedron(name, physics, (asset_path.parent_path() / piece["visual"].as<std::string>()).string(),
-                                    1, sf::I4(), (asset_path.parent_path() / piece["physical"].as<std::string>()).string(),
-                                    1, sf::I4(), kMaterial, look);
-    sm.AddSolidEntity(body, sf::I4());
-    make_visual_only(sm, *body);
-    return static_cast<sf::SolidEntity*>(body);
-  };
-  result->support_ = make("zip_tie_pbd_support", asset["support"], "zip_tie_red");
-  result->head_ = make("zip_tie_pbd_head", asset["head"], "zip_tie_white");
-  for (std::size_t i = 0; i < pieces.size(); ++i) {
-    result->strips_.push_back(make("zip_tie_pbd_strip_" + std::to_string(i), pieces[i], "zip_tie_white"));
-  }
-  result->Place();
   std::clog << "[zip_tie_pbd] brida ligera: " << pieces.size() << " tramos, sujeta en la partícula "
             << params.clamp_particle << "; pose de la punta en " << topic << " (marco " << result->tool_frame_ << ")."
             << std::endl;
@@ -281,6 +281,7 @@ void ZipTiePbd::Update(double dt)
 
 void ZipTiePbd::Place() const
 {
+  if (support_ == nullptr) return;
   const Eigen::Isometry3d root = chain_.particle_pose(0);
   // La cabeza y el soporte son rígidos con el arranque de la tira: sus orígenes están en el marco del asset
   const Eigen::Matrix3d rotation = root.linear();

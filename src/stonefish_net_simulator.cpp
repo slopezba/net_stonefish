@@ -10,6 +10,7 @@
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include "rclcpp/rclcpp.hpp"
+#include "stonefish_ros2/ROS2ConsoleSimulationApp.h"
 #include "stonefish_ros2/ROS2GraphicalSimulationApp.h"
 #include "stonefish_net/NetSimulationManager.h"
 #include "stonefish_net/core/buoy_asset.hpp"
@@ -36,20 +37,44 @@ public:
                    const sf::RenderSettings& s, const sf::HelperSettings& h, sf::Scalar rate)
   : Node("stonefish_simulator")
   {
+    const bool headless = declare_parameter<bool>("headless", false);
+    if (headless) {
+      // Humble marks the handlers as installed even when init() was called with None.
+      rclcpp::uninstall_signal_handlers();
+      rclcpp::install_signal_handlers();
+    }
     // El nodo ya es propiedad del shared_ptr de main(): el manager recibe un alias sin propiedad
     // (deleter vacío) para no borrarlo dos veces. stonefish_simulator lo copia con un shared_ptr(this).
-    auto* manager = new stonefish_net::NetSimulationManager(rate, scenarioPath, std::move(setup.cfg),
-                                                            std::move(setup.topo), std::move(setup.buoy),
-                                                            std::shared_ptr<rclcpp::Node>(this, [](auto*) {}),
-                                                            setup.enabled);
+    auto manager = std::make_unique<stonefish_net::NetSimulationManager>(
+      rate, scenarioPath, std::move(setup.cfg), std::move(setup.topo), std::move(setup.buoy),
+      std::shared_ptr<rclcpp::Node>(this, [](auto*) {}), setup.enabled);
+    const char* title = setup.enabled ? "Stonefish Simulator (red)" : "Stonefish Simulator";
+    if (headless) {
+      consoleManager_ = std::move(manager);
+      consoleApp_ = std::make_unique<sf::ROS2ConsoleSimulationApp>(title, dataPath, consoleManager_.get());
+      consoleApp_->Startup();
+      RCLCPP_INFO(get_logger(), "Modo sin visualización activado");
+      return;
+    }
     app_ = std::shared_ptr<sf::ROS2GraphicalSimulationApp>(
-      new sf::ROS2GraphicalSimulationApp(setup.enabled ? "Stonefish Simulator (red)" : "Stonefish Simulator",
-                                        dataPath, s, h, manager));
+      new sf::ROS2GraphicalSimulationApp(title, dataPath, s, h, manager.get()));
+    manager.release();
     app_->Startup();
     tickTimer_ = this->create_wall_timer(16667us, std::bind(&sf::ROS2GraphicalSimulationApp::Tick, app_));
   }
 
+  ~StonefishNetNode() override
+  {
+    if (consoleApp_) {
+      consoleApp_->StopSimulation();
+      consoleApp_->Shutdown();
+    }
+  }
+
 private:
+  std::unique_ptr<sf::ROS2ConsoleSimulationApp> consoleApp_;
+  // Stonefish destroys the scenario from the manager destructor and still needs the app.
+  std::unique_ptr<stonefish_net::NetSimulationManager> consoleManager_;
   std::shared_ptr<sf::ROS2GraphicalSimulationApp> app_;
   rclcpp::TimerBase::SharedPtr tickTimer_;
 };
@@ -134,19 +159,20 @@ int main(int argc, char** argv)
   std::signal(SIGSEGV, print_backtrace);
   std::signal(SIGABRT, print_backtrace);
   rclcpp::init(argc, argv, rclcpp::InitOptions(), rclcpp::SignalHandlerOptions::None);
-  if (argc < 8) {
+  const auto args = rclcpp::remove_ros_arguments(argc, argv);
+  if (args.size() < 8) {
     std::cerr << "Uso: stonefish_net_simulator <data> <escenario> <rate> <ancho> <alto> <calidad> <net.yaml|none> "
                  "[semilla_daño] [agujeros.json]"
               << std::endl;
     rclcpp::shutdown();
     return 1;
   }
-  const std::string dataPath = std::string(argv[1]) + "/";
-  const std::string scenarioPath(argv[2]);
-  const sf::Scalar rate = atof(argv[3]);
-  const std::string netConfigPath(argv[7]);
-  const int damageSeed = argc > 8 ? atoi(argv[8]) : -1;  // < 0: la del YAML
-  const std::string holesPath = argc > 9 ? argv[9] : "";  // vacío: no se escriben
+  const std::string dataPath = args[1] + "/";
+  const std::string& scenarioPath = args[2];
+  const sf::Scalar rate = atof(args[3].c_str());
+  const std::string& netConfigPath = args[7];
+  const int damageSeed = args.size() > 8 ? atoi(args[8].c_str()) : -1;  // < 0: la del YAML
+  const std::string holesPath = args.size() > 9 ? args[9] : "";  // vacío: no se escriben
 
   // Un YAML o un asset erróneos salen con 1 y un mensaje, no a mitad de arranque
   NetSetup setup;
@@ -174,9 +200,16 @@ int main(int argc, char** argv)
   if (setup.enabled && setup.cfg.diagnostics.enabled) std::clog << "[stonefish_net] configuración de la red: " << netConfigPath
             << "; física " << rate << " Hz, " << setup.cfg.solver.substeps << " subpasos de red por tick"
             << std::endl;
-  std::shared_ptr<StonefishNetNode> node(new StonefishNetNode(scenarioPath, dataPath, std::move(setup),
-                                                              render_settings(argv[6], atoi(argv[4]), atoi(argv[5])),
-                                                              helper_settings(), rate));
-  rclcpp::spin(node);
+  try {
+    auto node = std::make_shared<StonefishNetNode>(
+      scenarioPath, dataPath, std::move(setup),
+      render_settings(args[6], atoi(args[4].c_str()), atoi(args[5].c_str())), helper_settings(), rate);
+    if (rclcpp::ok()) rclcpp::spin(node);
+  } catch (const std::exception& e) {
+    if (!rclcpp::ok()) return 0;  // Ctrl+C can interrupt the scenario before startup completes.
+    std::cerr << "stonefish_net_simulator: " << e.what() << std::endl;
+    rclcpp::shutdown();
+    return 1;
+  }
   return 0;
 }

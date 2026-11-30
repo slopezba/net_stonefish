@@ -18,6 +18,7 @@
 #include "stonefish_net/core/realtime.hpp"
 
 class btCollisionObject;
+struct SDL_Window;
 
 namespace sf
 {
@@ -58,6 +59,7 @@ private:
 
   void warn_if_soft_gravity();
   void add_net_materials();
+  static void destroy_compute_window(SDL_Window* window);
   std::unique_ptr<NetSolver> make_gpu_solver();
   std::unique_ptr<NetSolver> make_bullet_solver(NetEntity& net);
   std::vector<const btCollisionObject*> concave_statics();
@@ -78,6 +80,7 @@ private:
   core::BuoyAsset buoy_;
   std::vector<sf::SolidEntity*> buoys_;  // en el orden de topo_.marks.buoys
   SolidContacts solids_;
+  std::unique_ptr<SDL_Window, decltype(&destroy_compute_window)> compute_window_{nullptr, destroy_compute_window};
   std::unique_ptr<NetSolver> solver_;
   NetForces* net_forces_ = nullptr;  // del SimulationManager (AddActuator)
   std::unique_ptr<NetWrenches> wrenches_;

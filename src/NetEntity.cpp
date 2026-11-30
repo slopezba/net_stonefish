@@ -49,14 +49,16 @@ NetEntity::NetEntity(std::string name, const core::NetTopology& topo, const core
 : sf::ForcefieldEntity(name), topo_(topo), cfg_(cfg)
 {
   // Tubos dibujados: un objeto de cable de Stonefish por hilo continuo y por plomo, reservados una vez
-  sf::OpenGLContent* content = sf::SimulationApp::getApp()->hasGraphics()
-    ? static_cast<sf::GraphicalSimulationApp*>(sf::SimulationApp::getApp())->getGLPipeline()->getContent()
-    : nullptr;
+  auto* app = sf::SimulationApp::getApp();
+  if (!app->hasGraphics()) {
+    return;
+  }
+  auto* content = static_cast<sf::GraphicalSimulationApp*>(app)->getGLPipeline()->getContent();
   auto make_view = [&](std::vector<int> nodes, size_t points, const char* look, float radius) {
     CableView v{std::move(nodes), radius, sf::Renderable()};
     v.item.type = sf::RenderableType::CABLE;
-    v.item.lookId = content ? content->getLookId(look) : -1;
-    v.item.objectId = content ? static_cast<int>(content->BuildCable(points)) : -1;
+    v.item.lookId = content->getLookId(look);
+    v.item.objectId = static_cast<int>(content->BuildCable(points));
     v.item.model = glm::mat4(radius);  // el pipeline de cables lee el radio de model[0][0]
     v.item.data = std::make_shared<std::vector<sf::CableNode>>(points);
     return v;

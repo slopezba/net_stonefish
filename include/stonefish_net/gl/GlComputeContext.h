@@ -1,9 +1,8 @@
 // Contexto de OpenGL propio para calcular la red con compute shaders (GLSL 430) en el hilo de la física.
 //
 // Stonefish dibuja en su hilo con su contexto, y la física corre en otro hilo sin ninguno. Este contexto se crea
-// sobre la ventana de SDL de Stonefish, ya en el hilo de la física (ensure_current), para que caiga en la misma GPU
-// que el dibujo; no comparte objetos con el de Stonefish. Solo usa SDL2 y el glad de Stonefish, no el resto de
-// Stonefish: también lo usa tools/gpu_check, con su propia ventana oculta.
+// en el hilo de la física (ensure_current), sobre la ventana de Stonefish en modo gráfico o sobre una ventana
+// oculta en modo consola. No comparte objetos con el de Stonefish. También lo usa tools/gpu_check.
 #pragma once
 
 #include <string>

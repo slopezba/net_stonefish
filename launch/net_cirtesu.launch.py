@@ -10,6 +10,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -31,6 +32,7 @@ def generate_launch_description():
         namespace='stonefish_ros2',
         name='stonefish_simulator',
         output='screen',
+        parameters=[{'headless': ParameterValue(LaunchConfiguration('headless'), value_type=bool)}],
         arguments=[
             simulation_data, scenario, simulation_rate, window_width, window_height, rendering_quality, net_config,
             damage_seed, LaunchConfiguration('holes_out'),
@@ -59,6 +61,8 @@ def generate_launch_description():
                               default_value=PathJoinSubstitution([FindPackageShare('bluerov_stonefish'), 'data'])),
         DeclareLaunchArgument('net_config', default_value=PathJoinSubstitution([share, 'config', 'net.yaml'])),
         DeclareLaunchArgument('simulation_rate', default_value='100.0'),
+        DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false'],
+                              description='Ejecuta la física sin renderizar la escena ni los sensores visuales.'),
         DeclareLaunchArgument('window_width', default_value='1280'),
         DeclareLaunchArgument('window_height', default_value='720'),
         DeclareLaunchArgument('damage_seed', default_value='-1'),
