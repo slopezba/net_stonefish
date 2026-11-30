@@ -32,6 +32,7 @@ class NetEntity;
 class NetForces;
 class ZipTie;
 class ZipTiePbd;
+class ZipTiePbdBimanual;
 class GripperContact;
 
 class NetSimulationManager : public sf::ROS2SimulationManager
@@ -86,6 +87,7 @@ private:
   std::unique_ptr<NetWrenches> wrenches_;
   std::unique_ptr<ZipTie> zip_tie_;
   std::unique_ptr<ZipTiePbd> zip_tie_pbd_;  // brida ligera (XPBD); excluyente con zip_tie_
+  std::unique_ptr<ZipTiePbdBimanual> zip_tie_bimanual_;
   GripperContact* gripper_contact_ = nullptr;  // del SimulationManager (AddActuator)
 
   // Del hilo de la física; mutables porque el reloj se lee en un getter const de Stonefish

@@ -1,9 +1,10 @@
 // Cinta flexible (la brida) como cadena de partículas con XPBD: restricciones de distancia (inextensible) y de
 // flexión con rigidez distinta en el eje delgado y en el ancho, más peso aparente, masa añadida y arrastre
-// hidrodinámico. Un tramo de partículas está sujeto a una pose (la pinza); el resto se deforma con su movimiento.
+// hidrodinámico. Uno o varios tramos siguen las poses de las pinzas; el resto se deforma con su movimiento.
 // El acoplamiento es de un solo sentido: no calcula fuerzas sobre quien la sujeta. Sin ROS ni Stonefish.
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include <Eigen/Core>
@@ -38,15 +39,30 @@ struct RibbonParams
 // Lanza std::invalid_argument si algún parámetro está fuera de rango.
 void validate(const RibbonParams& params);
 
+struct RibbonClamp
+{
+  int particle;
+  int neighbors;
+};
+
 class RibbonChain
 {
 public:
   explicit RibbonChain(const RibbonParams& params);
+  // Pinzas ordenadas desde la raíz, con al menos una partícula libre entre grupos.
+  RibbonChain(const RibbonParams& params, const std::vector<RibbonClamp>& clamps);
 
   // Cadena recta con la pose `clamp` (marco del asset, origen en la partícula sujeta) y velocidades nulas.
   void reset(const Eigen::Isometry3d& clamp);
   // Avanza dt segundos con la pose de la pinza al final del paso.
   void step(double dt, const Eigen::Isometry3d& clamp);
+  void reset(const std::vector<Eigen::Isometry3d>& clamps);
+  void step(double dt, const std::vector<Eigen::Isometry3d>& clamps);
+
+  // Cada vano une las partículas sujetas interiores de dos pinzas consecutivas.
+  std::array<int, 2> span_particles(std::size_t span = 0) const;
+  double span_arc_length(std::size_t span = 0) const;
+  double span_chord(std::size_t span = 0) const;
 
   const std::vector<Eigen::Vector3d>& positions() const { return x_; }
   // Pose de la partícula `index` en el mundo, con la orientación del marco del asset: sin deformar, es la de la
@@ -55,6 +71,8 @@ public:
   Eigen::Isometry3d tip_pose() const { return particle_pose(params_.segments); }
   // Pose de un tramo (entre las partículas index e index + 1): su origen en el punto medio.
   Eigen::Isometry3d segment_pose(int index) const;
+  // Si la cuerda excede el arco, el dibujo reparte la separación sobrante entre los dos extremos del vano.
+  std::array<Eigen::Vector3d, 2> segment_endpoints(int index) const;
   double segment_length() const { return ds_; }
   const RibbonParams& params() const { return params_; }
 
@@ -63,6 +81,16 @@ private:
   {
     Eigen::Vector3d tangent, thin, wide;
   };
+  struct Span
+  {
+    int first, last;
+    bool taut = false;
+  };
+  void reset(const Eigen::Isometry3d* clamps);
+  void step(double dt, const Eigen::Isometry3d* clamps);
+  Eigen::Vector3d target(int i, const Eigen::Isometry3d& pose, std::size_t clamp) const;
+  void lay_span(std::vector<Eigen::Vector3d>& positions, const Span& span) const;
+  void constrain_lengths();
   bool pinned(int i) const;
   double inverse_mass(int i) const;
   // Longitud de cinta que representa la partícula (la mitad en los extremos)
@@ -73,6 +101,10 @@ private:
   Eigen::Isometry3d pose_from(const Eigen::Vector3d& position, const Frame& frame) const;
 
   RibbonParams params_;
+  std::vector<RibbonClamp> clamps_;
+  std::vector<int> pin_owner_;
+  std::vector<Span> spans_;
+  std::vector<int> segment_span_;
   double ds_ = 0, mass_ = 0, end_mass_ = 0;
   double stretch_compliance_ = 0, bend_compliance_thin_ = 0, bend_compliance_wide_ = 0;
   double weight_per_particle_ = 0;
@@ -80,7 +112,8 @@ private:
   std::vector<Eigen::Vector3d> x_, v_, predicted_;
   std::vector<Frame> frames_;  // por tramo
   std::vector<double> stretch_lambda_, bend_thin_lambda_, bend_wide_lambda_;
-  Eigen::Isometry3d clamp_ = Eigen::Isometry3d::Identity();
+  std::vector<Eigen::Isometry3d> clamp_poses_, substep_poses_;
+  std::vector<double> substep_mass_;
 };
 
 }  // namespace stonefish_net::core

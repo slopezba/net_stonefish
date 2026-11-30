@@ -73,6 +73,7 @@ add_library(stonefish_net_adapter STATIC
   src/ZipTie.cpp
   src/ZipTieGrasp.cpp
   src/ZipTiePbd.cpp
+  src/ZipTiePbdBimanual.cpp
   src/GraspConstraint.cpp
   src/GripperContact.cpp
   src/diagnostics.cpp
@@ -108,6 +109,10 @@ if(BUILD_TESTING)
   foreach(name test_config test_topology test_realtime test_xpbd test_grasp test_wrench test_hydro test_jet test_ribbon_chain)
     ament_add_gtest(${name} test/${name}.cpp TIMEOUT 900)
     target_link_libraries(${name} net_test_scene)
+  endforeach()
+  foreach(name test_ribbon_chain_bimanual test_tension)
+    ament_add_gtest(${name} test/${name}.cpp)
+    target_link_libraries(${name} net_core)
   endforeach()
   foreach(name test_grasp_startup test_grasp_latch)
     ament_add_gtest(${name} test/${name}.cpp)
