@@ -143,8 +143,20 @@ public:
 
   void Update(sf::Scalar dt) override
   {
+    // Antes del primer paso de la brida (condiciones iniciales) las palmas aún no están en su pose: sin fuerza.
+    if (!enabled) {
+      excess = force = 0.0;
+      return;
+    }
     const std::array<btTransform, 2> pose{o_now(palms_[0]), o_now(palms_[1])};
     const double chord = eig(pose[1] * exits_[1] - pose[0] * exits_[0]).norm();
+    // En el primer tick tras las condiciones iniciales la pose de los enlaces puede venir desfasada un tick: un salto
+    // de la cuerda mayor que kMaxJump en un paso es imposible para los brazos y esa lectura se descarta.
+    constexpr double kMaxJump = 0.02;
+    if (!std::isfinite(chord) || (previous_chord_ >= 0.0 && std::abs(chord - previous_chord_) > kMaxJump)) {
+      excess = force = 0.0;
+      return;
+    }
     // Derivada discreta de la cuerda, incluyendo la rotación de ambas palmas.
     const double speed = previous_chord_ >= 0.0 && dt > 0.0 ? (chord - previous_chord_) / dt : 0.0;
     previous_chord_ = chord;
@@ -168,6 +180,7 @@ public:
   }
 
   double excess = 0.0, force = 0.0;
+  bool enabled = false;
 
 private:
   std::array<sf::SolidEntity*, 2> palms_;
@@ -369,6 +382,7 @@ void ZipTiePbdBimanual::Update(double dt)
   if (!started_) {
     chain_.reset(clamp_poses_);
     started_ = true;
+    tension_->enabled = true;
   } else {
     chain_.step(dt, clamp_poses_);
   }
