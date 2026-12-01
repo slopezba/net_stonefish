@@ -331,6 +331,13 @@ std::unique_ptr<ZipTiePbdBimanual> ZipTiePbdBimanual::Create(sf::SimulationManag
   const std::string prefix = "/" + robot_name + "/brida/";
   result->tip_publisher_ = node.create_publisher<geometry_msgs::msg::PoseStamped>(
     text(*config, "topic", prefix + "tip_pose"), 10);
+  // Ranura de inserción respecto al origen de la cabeza (marco del asset). Por defecto, la del asset de 60 cm:
+  // pasante por el eje delgado (Y), 7,8 x 2 mm, centrada en el ancho y 5 mm por encima del origen; girar -90 grados
+  // en X deja Z en +Y (sentido de inserción) y X a lo ancho de la tira.
+  result->head_to_insertion_ = isometry_from(rotation_rpy(triple(text(*config, "insertion_rpy", "-1.570796326795 0 0"))),
+                                             triple(text(*config, "insertion_xyz", "0 0 0.0051")));
+  result->insertion_publisher_ = node.create_publisher<geometry_msgs::msg::PoseStamped>(
+    text(*config, "insertion_topic", prefix + "head_insertion_pose"), 10);
   result->head_publisher_ = node.create_publisher<geometry_msgs::msg::PoseStamped>(
     text(*config, "head_topic", prefix + "head_pose"), 10);
   result->tension_publisher_ = node.create_publisher<std_msgs::msg::Float64MultiArray>(
@@ -392,6 +399,8 @@ Eigen::Isometry3d ZipTiePbdBimanual::HeadPose() const
   return chain_.particle_pose(0) * Eigen::Translation3d(head_from_root_);
 }
 
+Eigen::Isometry3d ZipTiePbdBimanual::InsertionPose() const { return HeadPose() * head_to_insertion_; }
+
 bool ZipTiePbdBimanual::Taut() const { return chain_.span_chord() >= chain_.span_arc_length(); }
 
 void ZipTiePbdBimanual::Update(double dt)
@@ -452,6 +461,7 @@ void ZipTiePbdBimanual::Publish() const
   // La punta conserva el giro local de 180 grados en X de la brida de una pinza.
   tip_publisher_->publish(pose_msg(right_, chain_.tip_pose(), Eigen::Quaterniond(0.0, 1.0, 0.0, 0.0)));
   head_publisher_->publish(pose_msg(left_, HeadPose(), Eigen::Quaterniond::Identity()));
+  insertion_publisher_->publish(pose_msg(left_, InsertionPose(), Eigen::Quaterniond::Identity()));
   std_msgs::msg::Float64MultiArray tension;
   tension.data = {tension_->excess, tension_->force};
   tension_publisher_->publish(tension);
@@ -518,6 +528,18 @@ void ZipTiePbdBimanual::PublishMarkers() const
   array.markers.push_back(ball(2, "brida_tip", chain_.positions().back(), 0.1f, 0.9f, 0.1f));
   array.markers.push_back(ball(3, "brida_clamps", isometry(o_now(left_.palm)) * left_.grasp.translation(), 0.1f, 0.5f, 1.0f));
   array.markers.push_back(ball(4, "brida_clamps", isometry(o_now(right_.palm)) * right_.grasp.translation(), 0.1f, 0.5f, 1.0f));
+  // Eje de inserción de la ranura: flecha de 4 cm a lo largo de su Z
+  auto arrow = base(5, visualization_msgs::msg::Marker::ARROW, "brida_insertion");
+  const Eigen::Isometry3d slot = to_tool * InsertionPose();
+  arrow.points.push_back(point(slot.translation()));
+  arrow.points.push_back(point(slot * Eigen::Vector3d(0, 0, 0.04)));
+  arrow.scale.x = 0.003;
+  arrow.scale.y = 0.006;
+  arrow.scale.z = 0.008;
+  arrow.color.r = 1.0f;
+  arrow.color.g = 0.6f;
+  arrow.color.a = 1.0f;
+  array.markers.push_back(std::move(arrow));
   marker_publisher_->publish(array);
 }
 
