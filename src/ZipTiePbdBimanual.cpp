@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -301,6 +302,24 @@ std::unique_ptr<ZipTiePbdBimanual> ZipTiePbdBimanual::Create(sf::SimulationManag
   const Eigen::Vector3d strip_root = coordinates(asset["root"]);
   result->head_from_root_ = coordinates(asset["head"]["origin"]) - strip_root;
   result->support_from_root_ = coordinates(asset["support"]["origin"]) - strip_root;
+  // Caja envolvente de la malla visual del soporte para dibujarlo en RViz como el cubo rojo de Stonefish
+  {
+    std::ifstream mesh(asset_path.parent_path() / asset["support"]["visual"].as<std::string>());
+    Eigen::Vector3d low = Eigen::Vector3d::Constant(1e9), high = Eigen::Vector3d::Constant(-1e9);
+    for (std::string line; std::getline(mesh, line);) {
+      if (line.rfind("v ", 0) != 0) continue;
+      std::istringstream values(line.substr(2));
+      Eigen::Vector3d v;
+      if (values >> v.x() >> v.y() >> v.z()) {
+        low = low.cwiseMin(v);
+        high = high.cwiseMax(v);
+      }
+    }
+    if ((high - low).minCoeff() > 0) {
+      result->support_box_center_ = result->support_from_root_ + (low + high) / 2;
+      result->support_box_size_ = high - low;
+    }
+  }
   left.particle = left.grasp * Eigen::Translation3d(-result->head_from_root_);
   // El centro del agarre puede caer entre partículas. El tramo sujeto conserva el desplazamiento exacto.
   right.particle = right.grasp * Eigen::Translation3d(params.axis * (tip_particle * ds - grasp_arc));
@@ -481,7 +500,21 @@ void ZipTiePbdBimanual::PublishMarkers() const
   };
   visualization_msgs::msg::MarkerArray array;
   array.markers.push_back(std::move(strip));
-  array.markers.push_back(ball(1, "brida_head", HeadPose().translation(), 1.0f, 0.1f, 0.1f));
+  // La cabeza como el soporte rojo de Stonefish: caja con su pose y sus medidas
+  auto head = base(1, visualization_msgs::msg::Marker::CUBE, "brida_head");
+  const Eigen::Isometry3d box = to_tool * chain_.particle_pose(0) * Eigen::Translation3d(support_box_center_);
+  const Eigen::Quaterniond box_rotation(box.linear());
+  head.pose.position = point(box.translation());
+  head.pose.orientation.x = box_rotation.x();
+  head.pose.orientation.y = box_rotation.y();
+  head.pose.orientation.z = box_rotation.z();
+  head.pose.orientation.w = box_rotation.w();
+  head.scale.x = support_box_size_.x();
+  head.scale.y = support_box_size_.y();
+  head.scale.z = support_box_size_.z();
+  head.color.r = 1.0f;
+  head.color.a = 1.0f;
+  array.markers.push_back(std::move(head));
   array.markers.push_back(ball(2, "brida_tip", chain_.positions().back(), 0.1f, 0.9f, 0.1f));
   array.markers.push_back(ball(3, "brida_clamps", isometry(o_now(left_.palm)) * left_.grasp.translation(), 0.1f, 0.5f, 1.0f));
   array.markers.push_back(ball(4, "brida_clamps", isometry(o_now(right_.palm)) * right_.grasp.translation(), 0.1f, 0.5f, 1.0f));

@@ -62,6 +62,8 @@ private:
   sf::SolidEntity* support_ = nullptr;
   std::vector<sf::SolidEntity*> strips_;
   Eigen::Vector3d head_from_root_ = Eigen::Vector3d::Zero(), support_from_root_ = Eigen::Vector3d::Zero();
+  // Caja del soporte rojo (marker de la cabeza): centro respecto a la raíz y medidas, en el marco del asset
+  Eigen::Vector3d support_box_center_ = Eigen::Vector3d::Zero(), support_box_size_ = Eigen::Vector3d::Constant(0.025);
   bool started_ = false;
 };
 
